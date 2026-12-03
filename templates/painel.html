@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="titulo-pagina">
   <div>
-    <h1>Olá, {{ usuario.primeiro_nome }}</h1>
+    <h1>Bem-vindo(a), {{ usuario.primeiro_nome }}</h1>
     <p>{{ hoje | data }} — acesso como {{ usuario.rotulo_perfil | lower }}</p>
   </div>
   {% if usuario.perfil in ['administrador', 'recepcao'] %}
