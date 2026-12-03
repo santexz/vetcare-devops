@@ -1,0 +1,79 @@
+# Pipeline do ambiente de homologação.
+# Verificação funcional completa: entra com as contas de demonstração e confere as permissões.
+# Etapas comuns (qualidade, testes, imagem) no modelo _construir.yml, em máquinas do GitHub;
+# a implantação roda no runner self-hosted, que tem acesso ao cluster do Docker Desktop.
+name: Pipeline · Homologação
+
+on:
+  push:
+    branches: [homologacao]
+
+concurrency:
+  group: pipeline-homologacao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  construir:
+    name: Construir
+    uses: ./.github/workflows/_construir.yml
+    with:
+      prefixo: hml
+      varrer-vulnerabilidades: false
+
+  implantar:
+    name: Implantar em homologação
+    needs: construir
+    runs-on: [self-hosted, vetcare]
+    environment:
+      name: homologacao
+      url: http://hml.vetcare.127.0.0.1.nip.io
+    env:
+      IMAGEM: ${{ needs.construir.outputs.imagem }}
+      ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
+    defaults:
+      run:
+        # O runner roda no Windows, junto com o Docker Desktop. O Bypass vale só para
+        # os scripts deste job: a política de execução do computador não muda.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir acesso ao cluster
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Publicar com Helm
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          helm upgrade --install vetcare-hml deploy/helm/vetcare `
+            --namespace vetcare-hml --create-namespace `
+            -f deploy/ambientes/homologacao.yaml `
+            --set imagem.repositorio="$env:IMAGEM" --set imagem.etiqueta="$env:ETIQUETA" `
+            --atomic --timeout 6m
+
+      - name: Verificação pós-implantação (completo)
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          kubectl exec -n vetcare-hml deploy/vetcare-hml-app -- `
+            python scripts/verificar_implantacao.py `
+            --ambiente homologacao --versao "$env:ETIQUETA" --nivel completo
+
+      - name: Resumo
+        env:
+          NOME_AMBIENTE: homologação
+        run: |
+          $texto = @"
+          ### VetCare publicado em $env:NOME_AMBIENTE
+          | Item | Valor |
+          | --- | --- |
+          | Imagem | ``$env:IMAGEM`` |
+          | Etiqueta | ``$env:ETIQUETA`` |
+          | Release Helm | ``vetcare-hml`` |
+          | URL | http://hml.vetcare.127.0.0.1.nip.io |
+          "@
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $texto, (New-Object System.Text.UTF8Encoding $false))
