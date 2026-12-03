@@ -36,8 +36,9 @@ jobs:
       ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
     defaults:
       run:
-        # O runner roda no Windows, junto com o Docker Desktop
-        shell: powershell
+        # O runner roda no Windows, junto com o Docker Desktop. O Bypass vale só para
+        # os scripts deste job: a política de execução do computador não muda.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
     steps:
       - uses: actions/checkout@v4
 
