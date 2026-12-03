@@ -1,0 +1,61 @@
+# Roda em todo pull request de promoção, sempre em máquinas do GitHub (nunca no runner
+# self-hosted). Os dois jobs abaixo são exigidos pelo ruleset das branches de ambiente.
+name: Verificação do pull request
+
+on:
+  pull_request:
+    branches: [homologacao, preproducao, main]
+
+permissions:
+  contents: read
+
+jobs:
+  ordem:
+    name: Ordem de promoção
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir origem e destino
+        env:
+          ORIGEM: ${{ github.head_ref }}
+          DESTINO: ${{ github.base_ref }}
+          REPO_ORIGEM: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$DESTINO" in
+            homologacao) ESPERADA=desenvolvimento ;;
+            preproducao) ESPERADA=homologacao ;;
+            main) ESPERADA=preproducao ;;
+          esac
+          if [ "$REPO_ORIGEM" != "$REPO" ]; then
+            echo "::error::Promoções só podem vir de branches deste repositório."
+            exit 1
+          fi
+          if [ "$ORIGEM" != "$ESPERADA" ]; then
+            echo "::error::A branch $DESTINO só recebe código vindo de $ESPERADA."
+            exit 1
+          fi
+          echo "Promoção válida: $ORIGEM -> $DESTINO"
+
+  testes:
+    name: Testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+
+      - name: Análise estática (Ruff)
+        run: ruff check .
+
+      - name: Testes automatizados (pytest)
+        run: pytest -v
+
+      - name: A imagem ainda constrói
+        run: docker build -t vetcare:pr .

@@ -1,0 +1,98 @@
+# Pipeline do ambiente de produção.
+# Varredura obrigatória, aprovação manual (environment producao) e criação de release no GitHub.
+# Etapas comuns (qualidade, testes, imagem) no modelo _construir.yml, em máquinas do GitHub;
+# a implantação roda no runner self-hosted, que tem acesso ao cluster do Docker Desktop.
+name: Pipeline · Produção
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: pipeline-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  construir:
+    name: Construir
+    uses: ./.github/workflows/_construir.yml
+    with:
+      prefixo: prd
+      varrer-vulnerabilidades: true
+
+  implantar:
+    name: Implantar em produção
+    needs: construir
+    runs-on: [self-hosted, vetcare]
+    environment:
+      name: producao
+      url: http://vetcare.127.0.0.1.nip.io
+    env:
+      IMAGEM: ${{ needs.construir.outputs.imagem }}
+      ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
+    defaults:
+      run:
+        # O runner roda no Windows, junto com o Docker Desktop. O Bypass vale só para
+        # os scripts deste job: a política de execução do computador não muda.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir acesso ao cluster
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Publicar com Helm
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          helm upgrade --install vetcare-prd deploy/helm/vetcare `
+            --namespace vetcare-prd --create-namespace `
+            -f deploy/ambientes/producao.yaml `
+            --set imagem.repositorio="$env:IMAGEM" --set imagem.etiqueta="$env:ETIQUETA" `
+            --atomic --timeout 6m
+
+      - name: Verificação pós-implantação (basico)
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          kubectl exec -n vetcare-prd deploy/vetcare-prd-app -- `
+            python scripts/verificar_implantacao.py `
+            --ambiente producao --versao "$env:ETIQUETA" --nivel basico
+
+      - name: Resumo
+        env:
+          NOME_AMBIENTE: produção
+        run: |
+          $texto = @"
+          ### VetCare publicado em $env:NOME_AMBIENTE
+          | Item | Valor |
+          | --- | --- |
+          | Imagem | ``$env:IMAGEM`` |
+          | Etiqueta | ``$env:ETIQUETA`` |
+          | Release Helm | ``vetcare-prd`` |
+          | URL | http://vetcare.127.0.0.1.nip.io |
+          "@
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $texto, (New-Object System.Text.UTF8Encoding $false))
+
+  registrar-versao:
+    name: Registrar versão
+    needs: [construir, implantar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGEM: ${{ needs.construir.outputs.imagem }}
+      ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
+    steps:
+      - name: Criar tag e release no GitHub
+        run: >
+          gh release create "v1.0.${{ github.run_number }}"
+          --target "${{ github.sha }}"
+          --title "VetCare v1.0.${{ github.run_number }}"
+          --notes "Publicada em produção. Imagem: ${IMAGEM}:${ETIQUETA}"

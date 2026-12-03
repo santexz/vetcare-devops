@@ -1,0 +1,102 @@
+# Modelo reutilizável chamado pelos quatro pipelines de ambiente.
+# Roda em máquinas do GitHub: qualidade e testes -> imagem Docker (build, fumaça,
+# varredura opcional) -> publicação no GitHub Container Registry (GHCR).
+name: Construir (modelo)
+
+on:
+  workflow_call:
+    inputs:
+      prefixo:
+        description: Prefixo da etiqueta da imagem (dev, hml, pre, prd)
+        type: string
+        required: true
+      varrer-vulnerabilidades:
+        description: Executa o Trivy e barra vulnerabilidades críticas
+        type: boolean
+        default: false
+    outputs:
+      imagem:
+        description: Nome da imagem publicada
+        value: ${{ jobs.imagem.outputs.imagem }}
+      etiqueta:
+        description: Etiqueta da imagem publicada
+        value: ${{ jobs.imagem.outputs.etiqueta }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  qualidade:
+    name: Qualidade e testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+
+      - name: Análise estática (Ruff)
+        run: ruff check .
+
+      - name: Testes automatizados (pytest)
+        run: pytest -v
+
+  imagem:
+    name: Imagem Docker
+    needs: qualidade
+    runs-on: ubuntu-latest
+    outputs:
+      imagem: ${{ steps.nomes.outputs.imagem }}
+      etiqueta: ${{ steps.nomes.outputs.etiqueta }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Definir nome e etiqueta
+        id: nomes
+        run: |
+          echo "imagem=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/vetcare" >> "$GITHUB_OUTPUT"
+          echo "etiqueta=${{ inputs.prefixo }}-${GITHUB_SHA::7}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Construir a imagem
+        run: >
+          docker build
+          --build-arg VERSAO="${{ steps.nomes.outputs.etiqueta }}"
+          --label org.opencontainers.image.source="${{ github.server_url }}/${{ github.repository }}"
+          -t "${{ steps.nomes.outputs.imagem }}:${{ steps.nomes.outputs.etiqueta }}"
+          .
+
+      - name: Teste de fumaça
+        run: |
+          docker run -d --name fumaca -p 8000:8000 "${{ steps.nomes.outputs.imagem }}:${{ steps.nomes.outputs.etiqueta }}"
+          for tentativa in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/saude/vivo; then
+              echo
+              echo "Contêiner respondeu em /saude/vivo (tentativa $tentativa)."
+              docker rm -f fumaca > /dev/null
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::O contêiner não respondeu em /saude/vivo."
+          docker logs fumaca
+          exit 1
+
+      - name: Varredura de vulnerabilidades (Trivy)
+        if: ${{ inputs.varrer-vulnerabilidades }}
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.69.3 image --no-progress \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "${{ steps.nomes.outputs.imagem }}:${{ steps.nomes.outputs.etiqueta }}"
+
+      - name: Publicar no GHCR
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${{ steps.nomes.outputs.imagem }}:${{ steps.nomes.outputs.etiqueta }}"

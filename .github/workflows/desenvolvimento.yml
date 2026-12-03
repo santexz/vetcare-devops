@@ -1,0 +1,79 @@
+# Pipeline do ambiente de desenvolvimento.
+# Roda a cada push. Uma execução nova cancela a anterior, porque só interessa a versão mais recente.
+# Etapas comuns (qualidade, testes, imagem) no modelo _construir.yml, em máquinas do GitHub;
+# a implantação roda no runner self-hosted, que tem acesso ao cluster do Docker Desktop.
+name: Pipeline · Desenvolvimento
+
+on:
+  push:
+    branches: [desenvolvimento]
+
+concurrency:
+  group: pipeline-desenvolvimento
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  construir:
+    name: Construir
+    uses: ./.github/workflows/_construir.yml
+    with:
+      prefixo: dev
+      varrer-vulnerabilidades: false
+
+  implantar:
+    name: Implantar em desenvolvimento
+    needs: construir
+    runs-on: [self-hosted, vetcare]
+    environment:
+      name: desenvolvimento
+      url: http://dev.vetcare.127.0.0.1.nip.io
+    env:
+      IMAGEM: ${{ needs.construir.outputs.imagem }}
+      ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
+    defaults:
+      run:
+        # O runner roda no Windows, junto com o Docker Desktop. O Bypass vale só para
+        # os scripts deste job: a política de execução do computador não muda.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir acesso ao cluster
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Publicar com Helm
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          helm upgrade --install vetcare-dev deploy/helm/vetcare `
+            --namespace vetcare-dev --create-namespace `
+            -f deploy/ambientes/desenvolvimento.yaml `
+            --set imagem.repositorio="$env:IMAGEM" --set imagem.etiqueta="$env:ETIQUETA" `
+            --atomic --timeout 6m
+
+      - name: Verificação pós-implantação (basico)
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          kubectl exec -n vetcare-dev deploy/vetcare-dev-app -- `
+            python scripts/verificar_implantacao.py `
+            --ambiente desenvolvimento --versao "$env:ETIQUETA" --nivel basico
+
+      - name: Resumo
+        env:
+          NOME_AMBIENTE: desenvolvimento
+        run: |
+          $texto = @"
+          ### VetCare publicado em $env:NOME_AMBIENTE
+          | Item | Valor |
+          | --- | --- |
+          | Imagem | ``$env:IMAGEM`` |
+          | Etiqueta | ``$env:ETIQUETA`` |
+          | Release Helm | ``vetcare-dev`` |
+          | URL | http://dev.vetcare.127.0.0.1.nip.io |
+          "@
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $texto, (New-Object System.Text.UTF8Encoding $false))
