@@ -1,0 +1,37 @@
+# Cria as tabelas e os dados iniciais UMA vez por implantação, depois que banco e
+# aplicação estão prontos. O Helm só considera o deploy concluído quando o Job termina.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vetcare.nome" . }}-seed
+  labels:
+    {{- include "vetcare.rotulos" . | nindent 4 }}
+    app.kubernetes.io/component: seed
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "vetcare.rotulos" . | nindent 8 }}
+        app.kubernetes.io/component: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: {{ include "vetcare.imagem" . }}
+          imagePullPolicy: {{ .Values.imagem.politica }}
+          args: ["python", "seed.py"]
+          env:
+            {{- include "vetcare.envComum" . | nindent 12 }}
+            - name: SEED_MODO
+              value: {{ .Values.seed.modo | quote }}
+            - name: VETCARE_ADMIN_SENHA
+              valueFrom:
+                secretKeyRef: { name: {{ include "vetcare.nome" . }}-segredos, key: senha-admin }
+          resources:
+            {{- toYaml .Values.seed.recursos | nindent 12 }}

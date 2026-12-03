@@ -1,0 +1,8 @@
+# Regras da análise estática do VetCare (Ruff)
+target-version = "py312"
+line-length = 100
+extend-exclude = ["deploy", ".github"]
+
+[lint]
+# E/W: estilo (pycodestyle) · F: erros prováveis (pyflakes) · B: armadilhas comuns (bugbear)
+select = ["E4", "E7", "E9", "F", "W", "B"]

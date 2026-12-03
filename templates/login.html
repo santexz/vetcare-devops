@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar no VetCare</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+{% include "_faixa_ambiente.html" %}
+<div class="tela-login">
+  <div class="caixa-login">
+    <h1>VetCare</h1>
+    <p>Gestão de clínica veterinária</p>
+
+    {% with mensagens = get_flashed_messages(with_categories=true) %}
+      {% for categoria, texto in mensagens %}
+        <div class="aviso-barra {{ categoria }}">{{ texto }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="post">
+      <div class="campo">
+        <label for="email">E-mail</label>
+        <input type="email" id="email" name="email" required autofocus>
+      </div>
+      <div class="campo">
+        <label for="senha">Senha</label>
+        <input type="password" id="senha" name="senha" required>
+      </div>
+      <button class="botao" type="submit">Entrar</button>
+    </form>
+
+    {% if not em_producao %}
+    <div class="contas-teste">
+      Contas criadas pelo <code>seed.py</code>, todas com a senha <code>123456</code>:<br>
+      <code>admin@vetcare.vet</code> — administrador<br>
+      <code>helena@vetcare.vet</code> — veterinária<br>
+      <code>rafael@vetcare.vet</code> — veterinário<br>
+      <code>recepcao@vetcare.vet</code> — recepção
+    </div>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

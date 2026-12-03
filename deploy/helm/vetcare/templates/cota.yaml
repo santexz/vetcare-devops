@@ -1,0 +1,14 @@
+# Teto de CPU, memória e pods do namespace do ambiente
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "vetcare.nome" . }}-cota
+  labels:
+    {{- include "vetcare.rotulos" . | nindent 4 }}
+spec:
+  hard:
+    requests.cpu: {{ .Values.cota.cpu | quote }}
+    requests.memory: {{ .Values.cota.memoria }}
+    limits.cpu: {{ .Values.cota.cpu | quote }}
+    limits.memory: {{ .Values.cota.memoria }}
+    pods: {{ .Values.cota.pods | quote }}

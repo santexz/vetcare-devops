@@ -1,0 +1,61 @@
+# VetCare: Deployment com troca de versão sem interrupção + Service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vetcare.nome" . }}-app
+  labels:
+    {{- include "vetcare.rotulos" . | nindent 4 }}
+    app.kubernetes.io/component: aplicacao
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "vetcare.seletor" . | nindent 6 }}
+      app.kubernetes.io/component: aplicacao
+  template:
+    metadata:
+      labels:
+        {{- include "vetcare.rotulos" . | nindent 8 }}
+        app.kubernetes.io/component: aplicacao
+    spec:
+      containers:
+        - name: vetcare
+          image: {{ include "vetcare.imagem" . }}
+          imagePullPolicy: {{ .Values.imagem.politica }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "vetcare.envComum" . | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: /saude/pronto, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /saude/vivo, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.recursos | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vetcare.nome" . }}-app
+  labels:
+    {{- include "vetcare.rotulos" . | nindent 4 }}
+    app.kubernetes.io/component: aplicacao
+spec:
+  selector:
+    {{- include "vetcare.seletor" . | nindent 4 }}
+    app.kubernetes.io/component: aplicacao
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,18 @@
+VetCare publicado no ambiente {{ .Values.ambiente }}.
+
+  Endereço: http://{{ .Values.ingress.host }}
+  Versão:   {{ .Values.imagem.etiqueta }}
+  Réplicas: {{ .Values.replicas }}
+
+Acompanhar os pods:
+  kubectl get pods -n {{ .Release.Namespace }}
+
+{{- if eq .Values.seed.modo "minimo" }}
+
+Senha do administrador (admin@vetcare.vet):
+  kubectl get secret {{ .Release.Name }}-segredos -n {{ .Release.Namespace }} -o jsonpath="{.data.senha-admin}" | base64 -d
+{{- else }}
+
+Contas de demonstração: admin@vetcare.vet, helena@vetcare.vet, rafael@vetcare.vet
+e recepcao@vetcare.vet, todas com a senha 123456.
+{{- end }}

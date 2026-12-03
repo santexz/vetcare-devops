@@ -1,0 +1,15 @@
+{{- if .Values.pdb.habilitado }}
+# Mantém réplicas mínimas no ar durante manutenções (pré-produção e produção)
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "vetcare.nome" . }}-app
+  labels:
+    {{- include "vetcare.rotulos" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minimoDisponivel }}
+  selector:
+    matchLabels:
+      {{- include "vetcare.seletor" . | nindent 6 }}
+      app.kubernetes.io/component: aplicacao
+{{- end }}

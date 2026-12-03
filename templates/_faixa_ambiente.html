@@ -1,0 +1,6 @@
+{# Faixa que identifica o ambiente e a versão em execução. Não aparece em produção. #}
+{% if not em_producao %}
+<div class="faixa-ambiente faixa-{{ ambiente }}">
+  Ambiente de {{ nome_ambiente }} · versão {{ versao }}
+</div>
+{% endif %}

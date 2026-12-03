@@ -1,0 +1,46 @@
+# Valores padrão do chart do VetCare.
+# Cada ambiente sobrescreve só o que muda, em deploy/ambientes/<ambiente>.yaml.
+
+# desenvolvimento | homologacao | preproducao | producao
+ambiente: desenvolvimento
+
+# Réplicas da aplicação (o banco tem sempre uma)
+replicas: 1
+
+imagem:
+  repositorio: ghcr.io/usuario/vetcare   # o pipeline informa com --set
+  etiqueta: local                        # o pipeline informa com --set
+  politica: IfNotPresent
+
+recursos:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+ingress:
+  classe: traefik
+  host: dev.vetcare.127.0.0.1.nip.io
+
+seed:
+  # demonstracao: contas e dados de teste | minimo: só o administrador
+  modo: demonstracao
+  recursos:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+banco:
+  imagem: postgres:16-alpine
+  armazenamento: 1Gi
+  recursos:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# Réplicas mínimas no ar durante manutenções do cluster
+pdb:
+  habilitado: false
+  minimoDisponivel: 1
+
+# Teto de recursos do namespace (ResourceQuota)
+cota:
+  cpu: "4"
+  memoria: 3Gi
+  pods: "10"

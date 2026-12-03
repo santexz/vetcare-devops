@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+vetcare.db
+.venv/
+venv/
+.vscode/
+.pytest_cache/
+.ruff_cache/
