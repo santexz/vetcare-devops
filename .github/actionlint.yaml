@@ -1,0 +1,4 @@
+# Label personalizada do runner self-hosted usada em runs-on: [self-hosted, vetcare]
+self-hosted-runner:
+  labels:
+    - vetcare

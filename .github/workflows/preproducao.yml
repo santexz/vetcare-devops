@@ -1,0 +1,79 @@
+# Pipeline do ambiente de pré-produção.
+# Reproduz a produção: 2 réplicas, PDB, banco sem dados fictícios e varredura de vulnerabilidades obrigatória.
+# Etapas comuns (qualidade, testes, imagem) no modelo _construir.yml, em máquinas do GitHub;
+# a implantação roda no runner self-hosted, que tem acesso ao cluster do Docker Desktop.
+name: Pipeline · Pré-produção
+
+on:
+  push:
+    branches: [preproducao]
+
+concurrency:
+  group: pipeline-preproducao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  construir:
+    name: Construir
+    uses: ./.github/workflows/_construir.yml
+    with:
+      prefixo: pre
+      varrer-vulnerabilidades: true
+
+  implantar:
+    name: Implantar em pré-produção
+    needs: construir
+    runs-on: [self-hosted, vetcare]
+    environment:
+      name: preproducao
+      url: http://pre.vetcare.127.0.0.1.nip.io
+    env:
+      IMAGEM: ${{ needs.construir.outputs.imagem }}
+      ETIQUETA: ${{ needs.construir.outputs.etiqueta }}
+    defaults:
+      run:
+        # O runner roda no Windows, junto com o Docker Desktop. O Bypass vale só para
+        # os scripts deste job: a política de execução do computador não muda.
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir acesso ao cluster
+        run: |
+          kubectl config current-context
+          kubectl get nodes
+
+      - name: Publicar com Helm
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          helm upgrade --install vetcare-pre deploy/helm/vetcare `
+            --namespace vetcare-pre --create-namespace `
+            -f deploy/ambientes/preproducao.yaml `
+            --set imagem.repositorio="$env:IMAGEM" --set imagem.etiqueta="$env:ETIQUETA" `
+            --atomic --timeout 6m
+
+      - name: Verificação pós-implantação (basico)
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          kubectl exec -n vetcare-pre deploy/vetcare-pre-app -- `
+            python scripts/verificar_implantacao.py `
+            --ambiente preproducao --versao "$env:ETIQUETA" --nivel basico
+
+      - name: Resumo
+        env:
+          NOME_AMBIENTE: pré-produção
+        run: |
+          $texto = @"
+          ### VetCare publicado em $env:NOME_AMBIENTE
+          | Item | Valor |
+          | --- | --- |
+          | Imagem | ``$env:IMAGEM`` |
+          | Etiqueta | ``$env:ETIQUETA`` |
+          | Release Helm | ``vetcare-pre`` |
+          | URL | http://pre.vetcare.127.0.0.1.nip.io |
+          "@
+          [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $texto, (New-Object System.Text.UTF8Encoding $false))
